@@ -1,0 +1,166 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  OWNER
+}
+
+enum SocialPlatform {
+  FACEBOOK
+  INSTAGRAM
+  YOUTUBE
+  TIKTOK
+  SNAPCHAT
+  LINKEDIN
+}
+
+enum ConnectionStatus {
+  ACTIVE
+  EXPIRED
+  DISCONNECTED
+}
+
+enum BatchStatus {
+  DRAFT
+  PROCESSING
+  READY_FOR_APPROVAL
+  APPROVED
+  SCHEDULED
+  PUBLISHED
+  FAILED
+}
+
+enum VariantStatus {
+  PENDING
+  PROCESSING
+  READY_FOR_APPROVAL
+  APPROVED
+  SCHEDULED
+  PUBLISHED
+  FAILED
+}
+
+enum PublishStatus {
+  QUEUED
+  SUCCESS
+  FAILED
+}
+
+enum AssetKind {
+  ORIGINAL
+  PROCESSED
+  THUMBNAIL
+}
+
+model User {
+  id             String                    @id @default(cuid())
+  email          String                    @unique
+  passwordHash   String
+  fullName       String
+  role           UserRole                  @default(OWNER)
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+  connections    SocialConnection[]
+  batches        ContentBatch[]
+}
+
+model SocialConnection {
+  id                   String           @id @default(cuid())
+  userId               String
+  platform             SocialPlatform
+  accountLabel         String
+  accountExternalId    String?
+  accessTokenEncrypted String
+  refreshTokenEncrypted String?
+  scopes               String[]
+  expiresAt            DateTime?
+  status               ConnectionStatus @default(ACTIVE)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  user                 User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, platform, accountLabel])
+}
+
+model ContentBatch {
+  id               String            @id @default(cuid())
+  userId           String
+  title            String
+  baseDescription  String
+  status           BatchStatus       @default(DRAFT)
+  originalAssetId  String?
+  scheduledFor     DateTime?
+  processingError  String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  originalAsset    MediaAsset?       @relation("OriginalAsset", fields: [originalAssetId], references: [id])
+  variants         PlatformVariant[]
+  assets           MediaAsset[]      @relation("BatchAssets")
+  publishAttempts  PublishAttempt[]
+}
+
+model PlatformVariant {
+  id                String         @id @default(cuid())
+  batchId           String
+  platform          SocialPlatform
+  status            VariantStatus  @default(PENDING)
+  caption           String?
+  hashtags          String[]
+  toneLabel         String
+  targetAspectRatio String
+  durationLimitSec  Int?
+  approvalGrantedAt DateTime?
+  scheduledFor      DateTime?
+  publishedAt       DateTime?
+  errorMessage      String?
+  processedAssetId  String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  batch             ContentBatch   @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  processedAsset    MediaAsset?    @relation("ProcessedAsset", fields: [processedAssetId], references: [id])
+  publishAttempts   PublishAttempt[]
+
+  @@unique([batchId, platform])
+}
+
+model MediaAsset {
+  id            String         @id @default(cuid())
+  batchId       String?
+  kind          AssetKind
+  storagePath   String
+  originalName  String
+  mimeType      String
+  width         Int?
+  height        Int?
+  durationSec   Int?
+  fileSizeBytes Int
+  createdAt     DateTime       @default(now())
+  batch         ContentBatch?  @relation("BatchAssets", fields: [batchId], references: [id], onDelete: SetNull)
+  originalFor   ContentBatch[] @relation("OriginalAsset")
+  processedFor  PlatformVariant[] @relation("ProcessedAsset")
+}
+
+model PublishAttempt {
+  id              String         @id @default(cuid())
+  batchId         String
+  variantId       String
+  platform        SocialPlatform
+  status          PublishStatus  @default(QUEUED)
+  scheduledFor    DateTime?
+  attemptedAt     DateTime?
+  platformPostId  String?
+  responseMessage String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  batch           ContentBatch   @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  variant         PlatformVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+}
+
